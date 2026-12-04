@@ -4,7 +4,13 @@ Free CRM for a small consulting / staffing business — contacts, deals pipeline
 follow-ups, dashboard. Your data stays in your browser. No sign-in, no backend,
 no billing, no capped features.
 
-Live: pending first deploy (URL added here once confirmed).
+Live: https://crm-rtumma756.vercel.app (Vercel project `crm`, prj_h3TynPJyJUlQeJRTEYZrzAaQ6COO)
+
+Deploy note: this Vercel project is **not Git-linked** — the team's GitHub
+integration is not installed, so `git push` does **not** deploy it. Redeploy
+with the Vercel `create_deployment` API, uploading `index.html`, `styles.css`,
+`store.js`, `app.js` at the root. SSO protection is disabled on the project so
+the URL serves publicly.
 
 ## The 3 steps
 
