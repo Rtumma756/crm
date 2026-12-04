@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="description" content="Free CRM for a small consulting and staffing business — contacts, deals pipeline, follow-ups. Your data stays in your browser.">
+<title>CRM — Contacts, Deals &amp; Follow-ups</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div id="app">
+  <header class="topbar">
+    <div class="logo">Simple<span>CRM</span></div>
+    <span class="free">FREE · NO SIGN-IN</span>
+  </header>
+  <main id="view" class="view"></main>
+  <nav class="nav" aria-label="Main">
+    <button data-action="goto" data-view="home"><span class="ic">🏠</span>Home</button>
+    <button data-action="goto" data-view="dashboard"><span class="ic">📊</span>Dashboard</button>
+    <button data-action="goto" data-view="contacts"><span class="ic">👥</span>Contacts</button>
+    <button data-action="goto" data-view="deals"><span class="ic">💼</span>Deals</button>
+    <button data-action="goto" data-view="tasks"><span class="ic">🔔</span>Follow-ups</button>
+  </nav>
+</div>
+<script src="store.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
