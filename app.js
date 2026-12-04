@@ -2,8 +2,11 @@
 (function () {
   'use strict';
   var S = window.CRMStore;
+  var TOUR_KEY = 'crm-tour-seen';
   var state = S.load(window.localStorage);
-  var view = { name: 'home', step: 0, contactId: null, dealId: null, dealStage: 'All', dealQ: '', contactQ: '', taskFilter: 'all' };
+  var tourSeen = false;
+  try { tourSeen = !!window.localStorage.getItem(TOUR_KEY); } catch (e) { tourSeen = false; }
+  var view = { name: tourSeen ? 'dashboard' : 'home', step: 0, contactId: null, dealId: null, dealStage: 'All', dealQ: '', contactQ: '', taskFilter: 'all' };
   var TABS = ['dashboard', 'contacts', 'deals', 'tasks'];
 
   var STEPS = [
@@ -102,7 +105,8 @@
     }).join('');
     var dueList = due.slice(0, 4).map(function (t) {
       var dl = dueLabel(t.dueDate);
-      return '<div class="due-item"><button class="check' + (t.done ? ' done' : '') + '" data-action="toggle-task" data-id="' + t.id + '">' + (t.done ? '✓' : '') + '</button><div><div>' + esc(t.title) + '</div><div class="tiny">' + esc(contactName(t.contactId)) + '</div></div><span class="when ' + dl.cls + '">' + dl.text + '</span></div>';
+      var label = (t.done ? 'Reopen follow-up: ' : 'Mark done: ') + t.title;
+      return '<div class="due-item"><button class="check' + (t.done ? ' done' : '') + '" data-action="toggle-task" data-id="' + t.id + '" aria-label="' + esc(label) + '" aria-pressed="' + (t.done ? 'true' : 'false') + '">' + (t.done ? '✓' : '') + '</button><div><div>' + esc(t.title) + '</div><div class="tiny">' + esc(contactName(t.contactId)) + '</div></div><span class="when ' + dl.cls + '">' + dl.text + '</span></div>';
     }).join('') || '<div class="empty">Nothing due. You are caught up.</div>';
     var acts = S.recentActivity(state, 5).map(function (a) {
       return '<div class="act">' + esc(a.text) + '<div class="tiny">' + fmtDate(a.at) + '</div></div>';
@@ -215,7 +219,8 @@
     }).join('');
     var rows = list.map(function (t) {
       var dl = dueLabel(t.dueDate);
-      return '<div class="item"><div class="row"><button class="check' + (t.done ? ' done' : '') + '" data-action="toggle-task" data-id="' + t.id + '">' + (t.done ? '✓' : '') + '</button>' +
+      var label = (t.done ? 'Reopen follow-up: ' : 'Mark done: ') + t.title;
+      return '<div class="item"><div class="row"><button class="check' + (t.done ? ' done' : '') + '" data-action="toggle-task" data-id="' + t.id + '" aria-label="' + esc(label) + '" aria-pressed="' + (t.done ? 'true' : 'false') + '">' + (t.done ? '✓' : '') + '</button>' +
         '<div style="flex:1;min-width:0"><div class="task-title' + (t.done ? ' done' : '') + '">' + esc(t.title) + '</div>' +
         '<div class="tiny">' + esc(contactName(t.contactId)) + (t.dealId ? ' · ' + esc((state.deals.find(function (d) { return d.id === t.dealId; }) || {}).title || '') : '') + '</div></div>' +
         '<span class="when ' + (t.done ? '' : dl.cls) + '">' + (t.done ? 'Done' : dl.text) + '</span></div></div>';
@@ -297,12 +302,20 @@
   function goto(name) { view.name = name; render(); }
 
   /* ---------- Events ---------- */
+  var resetArmTimer = null;
   document.addEventListener('click', function (e) {
+    /* A drag ends with a click at the release point — ignore it. A real tap
+       has its click at (nearly) the pointerdown point, so it always passes.
+       Positional, not time-based: no flag that a later tap could trip over. */
+    if (Date.now() - pdTime < 1000 && Math.hypot(e.clientX - pdX, e.clientY - pdY) > 30) return;
     var t = e.target && e.target.closest ? e.target.closest('[data-action]') : null;
     if (!t) return;
     var a = t.dataset.action;
     if (a === 'goto') goto(t.dataset.view);
-    else if (a === 'open-crm') goto('dashboard');
+    else if (a === 'open-crm') {
+      try { window.localStorage.setItem(TOUR_KEY, '1'); } catch (e) { /* storage blocked — tour just shows again next visit */ }
+      goto('dashboard');
+    }
     else if (a === 'step-next' && view.step < STEPS.length - 1) { view.step++; render(); }
     else if (a === 'step-prev' && view.step > 0) { view.step--; render(); }
     else if (a === 'open-contact') { view.contactId = t.dataset.id; view.name = 'contact'; render(); }
@@ -320,9 +333,24 @@
     else if (a === 'open-add-note') sheetAddNote(t.dataset.id);
     else if (a === 'close-sheet') closeSheet();
     else if (a === 'reset-demo') {
-      if (window.confirm('Reset the demo? Your contacts, deals and tasks go back to the seed data.')) {
-        state = S.reset(window.localStorage); view = { name: 'dashboard', step: 0, contactId: null, dealId: null, dealStage: 'All', dealQ: '', contactQ: '', taskFilter: 'all' };
+      /* Two-tap inline confirm: a native window.confirm dialog is
+         auto-dismissed by headless/automated browsers (and easy to miss
+         on a phone), so the first tap arms the button and the second
+         tap — within 3s — does the reset. */
+      if (t.dataset.armed) {
+        delete t.dataset.armed;
+        clearTimeout(resetArmTimer);
+        state = S.reset(window.localStorage);
+        try { window.localStorage.removeItem(TOUR_KEY); } catch (e) { /* storage blocked */ }
+        view = { name: 'dashboard', step: 0, contactId: null, dealId: null, dealStage: 'All', dealQ: '', contactQ: '', taskFilter: 'all' };
         render(); toast('Demo reset');
+      } else {
+        t.dataset.armed = '1';
+        t.textContent = 'Tap again to confirm reset';
+        resetArmTimer = setTimeout(function () {
+          delete t.dataset.armed;
+          t.textContent = 'Reset demo';
+        }, 3000);
       }
     }
   });
@@ -384,17 +412,18 @@
     }
   });
 
-  /* ---------- Swipe navigation ---------- */
-  var tx = 0, ty = 0;
-  document.addEventListener('touchstart', function (e) {
-    tx = e.touches[0].clientX; ty = e.touches[0].clientY;
-  }, { passive: true });
-  document.addEventListener('touchend', function (e) {
-    var dx = e.changedTouches[0].clientX - tx;
-    var dy = e.changedTouches[0].clientY - ty;
-    if (Math.abs(dx) < 60 || Math.abs(dx) < Math.abs(dy) * 1.5) return;
-    var et = e.target;
-    if (et && et.closest && et.closest('input, textarea, select, .kanban')) return;
+  /* ---------- Swipe navigation — unified Pointer Events ----------
+     The old touchstart/touchend handlers were touch-only: a mouse drag
+     (or any programmatic pointer swipe) did nothing and selected text
+     instead. Pointer Events cover touch, pen and mouse with one path;
+     real touch input fires pointer events too, so no separate touch
+     handlers are needed (keeping both would double-navigate). */
+  var ptx = 0, pty = 0, pActive = false, pMoved = false, pId = null;
+  var pdX = 0, pdY = 0, pdTime = 0; /* last pointerdown point — drag-end click filter */
+  function swipeExcluded(el) {
+    return !!(el && el.closest && el.closest('input, textarea, select, .kanban'));
+  }
+  function swipeTo(dx) {
     if (view.name === 'home') {
       if (dx < 0 && view.step < STEPS.length - 1) { view.step++; render(); }
       else if (dx > 0 && view.step > 0) { view.step--; render(); }
@@ -404,7 +433,32 @@
     if (i === -1) return;
     if (dx < 0 && i < TABS.length - 1) goto(TABS[i + 1]);
     else if (dx > 0 && i > 0) goto(TABS[i - 1]);
-  }, { passive: true });
+  }
+  document.addEventListener('pointerdown', function (e) {
+    pdX = e.clientX; pdY = e.clientY; pdTime = Date.now();
+    if (pActive || swipeExcluded(e.target)) return;
+    pActive = true; pMoved = false; pId = e.pointerId; ptx = e.clientX; pty = e.clientY;
+  });
+  document.addEventListener('pointermove', function (e) {
+    if (!pActive || e.pointerId !== pId) return;
+    if (Math.abs(e.clientX - ptx) > 12) {
+      pMoved = true;
+      document.body.style.userSelect = 'none'; /* stop a mouse drag selecting text */
+    }
+  });
+  function endSwipe(e, cancelled) {
+    if (!pActive || (e.pointerId !== undefined && e.pointerId !== pId)) return;
+    var dx = e.clientX - ptx;
+    var dy = e.clientY - pty;
+    pActive = false; pId = null;
+    document.body.style.userSelect = '';
+    if (cancelled || !pMoved) return;
+    if (Math.abs(dx) < Math.abs(dy) * 1.5) return;
+    if (Math.abs(dx) < 60) return;
+    swipeTo(dx);
+  }
+  document.addEventListener('pointerup', function (e) { endSwipe(e, false); });
+  document.addEventListener('pointercancel', function (e) { endSwipe(e, true); });
 
   render();
 })();

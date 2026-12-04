@@ -29,8 +29,8 @@ python3 -m http.server 8000   # then open http://localhost:8000
 ## Test
 
 ```sh
-node tests/store.test.mjs   # 11 tests — exact seed numbers, moves, search, reset
-node tests/e2e.spec.mjs     # 22 checks — Playwright, headless Chromium at 390px
+node tests/store.test.mjs   # 12 tests — exact seed numbers, moves, search, reset, reopen log
+node tests/e2e.spec.mjs     # 37 checks — Playwright, headless Chromium at 390px
 ```
 
 Both must exit 0 before shipping (see `QUALITY-BAR.md`).

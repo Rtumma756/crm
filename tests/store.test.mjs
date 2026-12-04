@@ -107,6 +107,17 @@ test('reset restores the exact seed numbers', () => {
   assert.equal(S.followUpsDue(back).length, 3);
 });
 
+test('toggleTask logs reopen as well as completion', () => {
+  const st = fresh();
+  const t = st.tasks.find((x) => x.id === 't6'); // done in the seed
+  S.toggleTask(st, t.id); // reopen
+  assert.equal(t.done, false);
+  assert.match(st.activity[0].text, /Task reopened — Prep QBR deck for Vertex/);
+  assert.equal(S.contactTimeline(st, 'c6')[0].text, 'Task reopened — Prep QBR deck for Vertex');
+  S.toggleTask(st, t.id); // complete again
+  assert.match(st.activity[0].text, /Task done — Prep QBR deck for Vertex/);
+});
+
 test('money formatting', () => {
   assert.equal(S.money(298500), '$298,500');
   assert.equal(S.money(0), '$0');

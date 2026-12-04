@@ -187,6 +187,7 @@
     if (!t) return null;
     t.done = !t.done;
     if (t.done) logActivity(state, 'Task done — ' + t.title, t.contactId, t.dealId);
+    else logActivity(state, 'Task reopened — ' + t.title, t.contactId, t.dealId);
     return t;
   }
 

@@ -44,6 +44,11 @@ No fix or update ships unless the suite below is green.
 | 15 | Swipe navigation | Swipe left on Dashboard opens Contacts |
 | 16 | Contact timeline | Per-contact activity (adds, notes, deal moves) in order |
 | 17 | Persistence | Data survives reload (localStorage `crm-v1`); seed only on first run |
+| 18 | Reset demo (two-tap, no native dialog) | First tap only arms the button ("Tap again to confirm reset"); second tap clears `crm-v1` and restores the exact seed — 8 contacts, 8 deals, $298,500 pipeline, 6 tasks, Done list = only "Prep QBR deck for Vertex" — and shows a "Demo reset" toast; also clears the tour-seen flag so a reload shows the tour again |
+| 19 | Swipe works with pointer AND touch | Mouse/pointer drag and real touch swipe both advance the tour (1→2→3, back) and switch tabs (Dashboard→Contacts→Deals); a drag no longer selects text |
+| 20 | Tour-seen persists | Completing or skipping the tour stores `crm-tour-seen`; a reload lands on the dashboard, tour does not reappear |
+| 21 | Task reopen is logged | Toggling a done task back to open logs "Task reopened — <title>" in the timeline |
+| 22 | Follow-up toggles are labelled | Every task toggle has an accessible name ("Mark done: <title>" / "Reopen follow-up: <title>") and `aria-pressed` |
 
 ## Regression gate
 
@@ -53,8 +58,10 @@ node tests/e2e.spec.mjs     # 22 Playwright checks — real flows in Chromium at
 ```
 
 Both must exit 0. The e2e script serves the app locally and drives it in a
-headless browser: tour → dashboard numbers → overflow → swipe → add contact →
-search → add deal → move deal → add/complete follow-up → overdue → reset.
+headless browser: tour (pointer + touch swipe) → tour persistence across
+reload → dashboard numbers → overflow → tab swipe (pointer + touch) → add
+contact → search → add deal → move deal → add/complete/reopen follow-up →
+overdue → two-tap reset → tour shows again after reset.
 
 ## Phone-only items (never claimed verified — real-phone test only)
 

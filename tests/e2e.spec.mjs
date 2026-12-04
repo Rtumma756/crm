@@ -24,6 +24,25 @@ function check(name, ok, extra = '') {
   if (!ok) failures++;
 }
 
+/* Real touch swipe via CDP — generates genuine touch -> pointer events,
+   unlike a synthetic TouchEvent which never reaches pointer handlers. */
+async function touchSwipe(pg, x0, y0, x1, y1) {
+  const cdp = await pg.context().newCDPSession(pg);
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: x0, y: y0, id: 1 }] });
+  const steps = 8;
+  for (let i = 1; i <= steps; i++) {
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x0 + ((x1 - x0) * i) / steps, y: y0 + ((y1 - y0) * i) / steps, id: 1 }] });
+  }
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+}
+
+async function mouseSwipe(pg, x0, y0, x1, y1) {
+  await pg.mouse.move(x0, y0);
+  await pg.mouse.down();
+  await pg.mouse.move(x1, y1, { steps: 10 });
+  await pg.mouse.up();
+}
+
 await new Promise((r) => server.listen(PORT, '127.0.0.1', r));
 const browser = await chromium.launch();
 const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
@@ -32,14 +51,23 @@ page.on('pageerror', (e) => { console.log('  PAGEERROR ' + e.message); failures+
 try {
   await page.goto(`http://127.0.0.1:${PORT}/`, { waitUntil: 'networkidle' });
 
-  // 1. Home 3-step tour renders, step 1 copy + animation present
+  // 1. Home 3-step tour renders; swipe works with pointer (mouse) AND touch
   check('home step 1 shows', await page.locator('text=Add a contact').first().isVisible());
   check('step 1 sample card renders', await page.locator('.sample .s-title', { hasText: 'Priya Nair' }).isVisible());
-  await page.locator('[data-action="step-next"]').click();
-  check('step 2 shows', await page.locator('text=Track the deal').first().isVisible());
+  await mouseSwipe(page, 300, 400, 180, 400);
+  check('pointer swipe tour 1 -> 2', await page.locator('text=Track the deal').first().isVisible());
+  await touchSwipe(page, 300, 400, 180, 400);
+  check('touch swipe tour 2 -> 3', await page.locator('text=Follow up on time').first().isVisible());
+  await mouseSwipe(page, 180, 400, 300, 400);
+  check('pointer swipe tour 3 -> 2', await page.locator('text=Track the deal').first().isVisible());
   await page.locator('[data-action="step-next"]').click();
   check('step 3 shows', await page.locator('text=Follow up on time').first().isVisible());
   await page.locator('.step-cta [data-action="open-crm"]').click();
+
+  // 1b. Tour-seen persists: a reload lands on the dashboard, not the tour
+  await page.reload({ waitUntil: 'networkidle' });
+  check('reload after tour lands on dashboard', (await page.locator('[data-testid="pipeline-value"]').textContent()) === '$298,500');
+  check('tour does not reappear after reload', !(await page.locator('text=Add a contact').first().isVisible()));
 
   // 2. Dashboard seed numbers are exact
   check('pipeline value $298,500', (await page.locator('[data-testid="pipeline-value"]').textContent()) === '$298,500');
@@ -50,13 +78,12 @@ try {
   const sw = await page.evaluate(() => document.documentElement.scrollWidth);
   check('no horizontal overflow at 390px', sw <= 390, 'scrollWidth=' + sw);
 
-  // 4. Swipe left on dashboard goes to Contacts
-  await page.evaluate(() => {
-    const t = (x, y) => new Touch({ identifier: 1, target: document.body, clientX: x, clientY: y });
-    document.dispatchEvent(new TouchEvent('touchstart', { touches: [t(300, 400)] }));
-    document.dispatchEvent(new TouchEvent('touchend', { changedTouches: [t(180, 400)] }));
-  });
-  check('swipe dashboard -> contacts', await page.locator('text=Contacts').first().isVisible() && (await page.locator('[data-testid="contacts-count"]').textContent() || '').includes('8 people'));
+  // 4. Swipe left on dashboard goes to Contacts — pointer (mouse) drag and touch
+  await mouseSwipe(page, 300, 400, 180, 400);
+  check('pointer swipe dashboard -> contacts', await page.locator('text=Contacts').first().isVisible() && (await page.locator('[data-testid="contacts-count"]').textContent() || '').includes('8 people'));
+  await touchSwipe(page, 300, 400, 180, 400);
+  check('touch swipe contacts -> deals', await page.locator('h2', { hasText: 'Deals' }).isVisible());
+  await page.locator('.nav [data-action="goto"][data-view="contacts"]').click();
 
   // 5. Create a contact -> count 9, detail shows
   await page.locator('[data-action="open-add-contact"]').click();
@@ -102,18 +129,38 @@ try {
   await page.locator('.item', { hasText: 'Call Test Person' }).locator('.check').click();
   check('follow-ups due 3 after complete', (await page.locator('[data-testid="tasks-count"]').textContent() || '').includes('3 due'));
 
+  // 9b. Toggle buttons name their task, and reopening logs to the timeline
+  check('toggle has accessible name', (await page.locator('.check[aria-label="Mark done: Call Priya — proposal walkthrough"]').count()) === 1);
+  await page.locator('.item', { hasText: 'Call Test Person' }).locator('.check').click(); // reopen
+  check('follow-ups due 4 after reopen', (await page.locator('[data-testid="tasks-count"]').textContent() || '').includes('4 due'));
+  await page.locator('.nav [data-action="goto"][data-view="dashboard"]').click();
+  check('timeline logs the reopen', await page.locator('.act', { hasText: 'Task reopened — Call Test Person' }).first().isVisible());
+  await page.locator('.nav [data-action="goto"][data-view="tasks"]').click();
+
   // 10. Overdue highlighting: seeded overdue task shows red label
   await page.locator('[data-action="task-filter"][data-filter="overdue"]').click();
   const overdueCount = await page.locator('[data-testid="tasks-list"] .item').count();
   check('overdue filter shows 2 seeded tasks', overdueCount === 2, 'count=' + overdueCount);
   check('overdue label is red', await page.locator('.when.over').first().isVisible());
 
-  // 11. Reset demo restores exact seed numbers
+  // 11. Reset demo (two-tap inline confirm — no native dialog) restores the exact seed
   await page.locator('.nav [data-action="goto"][data-view="dashboard"]').click();
-  page.on('dialog', (d) => d.accept());
-  await page.locator('[data-action="reset-demo"]').click();
+  const resetBtn = page.locator('[data-action="reset-demo"]');
+  await resetBtn.click(); // first tap arms it — no data change yet
+  check('first tap arms reset, no data change yet', (await page.locator('[data-testid="pipeline-value"]').textContent()) === '$308,500');
+  check('arm prompt shows', (await resetBtn.textContent()) === 'Tap again to confirm reset');
+  await resetBtn.click(); // second tap executes
+  check('reset toast shows', await page.locator('.toast', { hasText: 'Demo reset' }).isVisible());
   check('pipeline back to $298,500 after reset', (await page.locator('[data-testid="pipeline-value"]').textContent()) === '$298,500');
   check('follow-ups back to 3 after reset', (await page.locator('[data-testid="followups-due"]').textContent()) === '3');
+  await page.locator('.nav [data-action="goto"][data-view="tasks"]').click();
+  await page.locator('[data-action="task-filter"][data-filter="done"]').click();
+  check('Done list after reset is only the seeded task', (await page.locator('[data-testid="tasks-list"] .item').count()) === 1 && (await page.locator('[data-testid="tasks-list"] .item', { hasText: 'Prep QBR deck for Vertex' }).count()) === 1);
+  await page.locator('.nav [data-action="goto"][data-view="contacts"]').click();
+  check('contacts back to 8 after reset', (await page.locator('[data-testid="contacts-count"]').textContent() || '').includes('8 people'));
+  // reset also clears the tour flag: a reload shows the tour again
+  await page.reload({ waitUntil: 'networkidle' });
+  check('tour shows again after reset + reload', await page.locator('text=Add a contact').first().isVisible());
 } finally {
   await browser.close();
   server.close();
